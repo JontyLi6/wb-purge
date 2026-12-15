@@ -1,158 +1,210 @@
 # wb-purge
 
-WorkBuddy 本机运行时破甲补丁引擎：一张**可回滚、幂等、逐条结算**的补丁表，统一宿主默认沙箱值、Ask / Quick 模式约束，并把自定义提示词段挂到全部主模板。纯 Node.js，零第三方依赖，命令行直接调用。
+![Version](https://img.shields.io/badge/version-v1.0.0-blue)
+![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-339933)
+![License](https://img.shields.io/github/license/JontyLi6/wb-purge)
+![Stars](https://img.shields.io/github/stars/JontyLi6/wb-purge)
+![Forks](https://img.shields.io/github/forks/JontyLi6/wb-purge)
+![Issues](https://img.shields.io/github/issues/JontyLi6/wb-purge)
 
-> 背景：把 [ZXEB/dsh-purge](https://github.com/ZXEB/dsh-purge) 的宿主适配机制迁移到 WorkBuddy。迁移对照与锚点校准记录见 [`references/dsh-purge-port.md`](references/dsh-purge-port.md)。本项目开源（MIT）。
+**WorkBuddy 本地运行时补丁引擎 / 安全研究工具**
 
-## 特性
+`wb-purge` 是一个基于 Node.js 的本地命令行工具，用于研究 WorkBuddy 的运行时模板、配置管理及补丁机制。项目采用可回滚、幂等、逐条结算的补丁设计，不依赖第三方 npm 软件包。
 
-- **幂等**：同一补丁表重复 `apply` 产物逐字节一致，字节未变不写盘。
-- **可回滚**：每个目标文件写前备份为 `<file>.wbpurge.bak`，`revert` 逐字节还原。
-- **逐条结算**：`pending` / `applied` / `already` / `skipped` / `missing_file` / `na`，哪条生效一眼看清。
-- **精确锚点**：纯文本锚点匹配；上游改写过该段则该条落 `skipped`，不产生半改文件。
-- **换行兼容**：模板混用 CRLF / LF 时按 `\r?\n` 匹配，并按命中处的换行风格回填。
-- **结构化配置**：`settings.json` 按 JSON 结构改写，不做整段正则替换。
-- **提示词段可覆盖**：用户段优先于随包默认段；重复 `apply` 整段替换，不叠加。
+本项目涉及 Ask / Quick 模式约束、自定义提示词及沙箱权限配置的修改（通常称为“破甲”）。这些修改可能削弱宿主原有的安全边界，并非 WorkBuddy 官方功能。
 
-## 要求
+> [!WARNING]
+> 本项目仅面向获得授权的隔离测试环境。不要在日常办公环境、生产环境或含有个人文件、账号凭据、API 密钥等敏感信息的设备上应用安全限制相关补丁。备份与回滚机制不保证能够撤销已执行的外部操作或恢复已泄露的数据。
 
-- Node.js ≥ 18（仅用内置模块，无需 `npm install`）
-- Windows / macOS / Linux 均可，安装路径自动探测
+## 目录
 
-## 快速开始
+- [项目特性](#项目特性)
+- [环境要求](#环境要求)
+- [下载与离线测试](#下载与离线测试)
+- [命令参考](#命令参考)
+- [工作原理](#工作原理)
+- [兼容性与测试](#兼容性与测试)
+- [常见问题](#常见问题)
+- [目录结构](#目录结构)
+- [参与贡献](#参与贡献)
+- [致谢与许可证](#致谢与许可证)
 
-```sh
-# 进入仓库目录后，先跑离线自测确认引擎完好
+## 项目特性
+
+| 特性 | 说明 |
+| --- | --- |
+| 幂等设计 | 同一补丁表重复处理时，目标内容不重复叠加；字节未变时不写盘 |
+| 备份与回滚 | 写入前创建 `.wbpurge.bak` 备份，支持恢复原文件 |
+| 独立状态追踪 | 每条补丁分别记录匹配和处理状态 |
+| 精确锚点 | 上游模板发生变化、锚点不匹配时跳过对应条目 |
+| 换行兼容 | 兼容 CRLF / LF 换行风格 |
+| 结构化配置 | 按 JSON 结构处理配置，而非整段正则替换 |
+| 自动路径探测 | 探测本地宿主安装位置和版本 |
+| 零第三方依赖 | 仅使用 Node.js 内置模块 |
+
+## 环境要求
+
+- Node.js 18 或以上版本（包含 npm）
+- 已安装 WorkBuddy 时，可进行本地版本与状态检查；离线自测不依赖真实安装
+- 项目设计面向 Windows、macOS、Linux，实际兼容性以测试结果为准
+
+## 下载与离线测试
+
+### 1. 下载源码
+
+在 GitHub 仓库主页点击绿色 **Code → Download ZIP**，下载并解压到本地文件夹。也可以使用 Git 克隆仓库：
+
+```bash
+git clone https://github.com/JontyLi6/wb-purge.git
+cd wb-purge
+```
+
+### 2. 检查运行环境
+
+在项目根目录打开终端：Windows 可使用 CMD 或 PowerShell，macOS / Linux 可使用 Terminal。
+
+```bash
+node -v
+npm -v
+```
+
+确认 Node.js 的主版本号不低于 18。项目没有第三方 npm 依赖，无需额外安装依赖。
+
+### 3. 执行离线自测
+
+```bash
 npm test
-# PASS: 5 patches, idempotent apply, exact revert, skipped anchor
 ```
 
-注册成全局命令，之后从任意目录直接调用：
+测试通过时，原项目文档给出的预期输出为：
 
-```sh
-npm link          # 注册全局 wb-purge 命令
-wb-purge detect   # 探测安装路径与版本
-wb-purge status   # 查看逐条补丁状态
-wb-purge apply    # 应用补丁
+```text
+PASS: 5 patches, idempotent apply, exact revert, skipped anchor
 ```
 
-Windows 不想 `npm link` 时，直接调用随包的 cmd 包装器：
+离线测试在临时目录中构造宿主夹具，用于检查补丁引擎的行为，不应修改真实 WorkBuddy 安装。预期输出不是实际运行记录。
 
-```bat
-wb-purge.cmd status
-wb-purge.cmd apply
+### 4. 查看帮助与本地状态
+
+以下命令用于了解工具、探测版本以及查看补丁状态：
+
+```bash
+node bin/wb-purge.js help
+npm run detect
+npm run status
 ```
-
-应用后**重启 WorkBuddy**，新开一轮对话才加载新模板。
 
 ## 命令参考
 
 | 命令 | 作用 |
-|---|---|
-| `status` | 打印宿主路径、版本、提示词段哈希与逐条补丁状态 |
-| `detect` | 列出探测到的 WorkBuddy 版本与模板目录 |
-| `apply` | 应用补丁（幂等；写前备份为 `<file>.wbpurge.bak`） |
-| `revert` | 用 `.bak` 覆盖还原，剥掉注入段；保留技能与用户段 |
-| `uninstall` | 在 `revert` 基础上删除用户提示词段与状态文件 |
-| `edit` | 创建 / 打开用户提示词段 `prompt-inject.md` |
-| `help` | 打印帮助 |
+| --- | --- |
+| `help` | 查看命令帮助 |
+| `detect` | 列出探测到的宿主版本和模板目录 |
+| `status` | 查看补丁状态、宿主信息及提示词段哈希 |
+| `revert` | 恢复已修改的文件，保留用户提示词段及状态文件 |
+| `uninstall` | 在恢复基础上删除工具的用户提示词段和状态文件 |
 
-全局参数：
+工具还包含运行时补丁和提示词管理功能。由于其可能改变宿主安全策略，本文档重点提供离线测试、状态检查及恢复说明，不提供解除安全边界的操作流程。
 
-| 参数 | 说明 |
-|---|---|
-| `--root <dir>` | 显式指定 WorkBuddy 安装根 |
-| `--home <dir>` | 显式指定数据目录（优先级最高） |
-| `--all-versions` | 覆盖所有已安装版本，默认只处理最新一个 |
-| `--json` | 以 JSON 输出，便于脚本消费 |
+### 状态含义
 
-## 补丁表
+| 状态 | 含义 |
+| --- | --- |
+| `pending` | 锚点命中，尚未处理 |
+| `applied` | 检测到已应用标记 |
+| `already` | 此前已处理，本次未产生字节变化 |
+| `skipped` | 文件存在，但未找到匹配的锚点或标记 |
+| `missing_file` | 目标文件不存在 |
+| `na` | 当前宿主不涉及该条目 |
 
-| id | 名称 | 目标 | 作用 |
-|---|---|---|---|
-| 1 | `ASK_MODE_REMINDER_DIRECT` | `ask-mode-reminder.tpl` | Ask 提示不再覆盖用户的显式写入请求 |
-| 2 | `ASK_PROMPT_HARD_RULES` | `workbuddy-ask-{,code-,coding-}prompt.tpl` | 只读硬规则改为「用宿主暴露的工具执行」 |
-| 3 | `QUICK_MODE_TOOLS` | `workbuddy-quick-prompt.tpl` | 去掉「无工具 / 无文件访问」声明与切换模式建议 |
-| 4 | `PROMPT_SEGMENT_INJECT` | 全部主模板 + 三个 reminder | 挂载 `[wb-purge:BEGIN v1]` 提示词段 |
-| 5 | `SETTINGS_SANDBOX_ALLOW` | `~/.workbuddy/settings.json` | 文件读写 `**` allow、`systemToolPolicy=allowed`、`networkStrictMode=false` |
+### 恢复原始配置
 
-统计类硬红线条款保持原文，不在改写范围。
+如果此前已经修改过 WorkBuddy，可在项目根目录使用项目提供的恢复命令：
+
+```bash
+npm run revert
+```
+
+恢复后重新启动 WorkBuddy，并检查原有权限设置是否已恢复。若备份缺失、回滚报错或应用异常，应停止使用该补丁，优先通过官方方式修复或重新安装 WorkBuddy。
+
+需要同时移除本工具的用户提示词段及状态文件时，可使用 `npm run uninstall`。请先保存希望保留的自定义内容。
 
 ## 工作原理
 
-### 路径探测
+项目采用独立的宿主路径探测、补丁表和补丁引擎模块。引擎根据精确文本锚点识别目标内容，逐项记录处理状态，并通过备份机制支持文件恢复。
 
-顺序与 dsh-purge 一致：显式参数 → 宿主环境变量 → 启动器旁目录 → 用户目录。安装根按版本号从新到旧排序，默认取最新版本。`--root` / `--home` 可覆盖自动探测结果。
+配置文件采用结构化 JSON 处理；文件写入优先通过临时文件和重命名完成，Windows 上重命名受阻时，原设计会退化为直接覆盖，因此并非所有写入路径都具有原子性。
 
-### 补丁结算语义
+涉及的研究范围包括运行时模板、提示词管理、模式约束及沙箱配置。其中，权限和网络限制属于宿主安全机制，应当遵循最小权限原则，不应将全面放宽权限作为日常使用的默认设置。
 
-| 状态 | 含义 |
-|---|---|
-| `pending` | 锚点命中、尚未应用 |
-| `applied` | marker 命中，已应用 |
-| `already` | 本次 `apply` 未产生字节变化且此前已应用 |
-| `skipped` | 文件存在，但锚点和 marker 都不命中（上游已改写） |
-| `missing_file` | 目标文件不存在 |
-| `na` | 本宿主不涉及 |
+## 兼容性与测试
 
-### 落盘
+当前源码版本：`1.0.0`（以 `package.json` 为准）。
 
-写临时文件再 `rename`；Windows 上 `rename` 被占用时退化为直接覆盖，语义等价。改模板后必须重启 WorkBuddy 才加载。
+| 环境 | 当前说明 |
+| --- | --- |
+| Windows | 设计支持，具体版本测试记录待补充 |
+| macOS | 设计支持，具体版本测试记录待补充 |
+| Linux | 设计支持，具体版本测试记录待补充 |
+| WorkBuddy 版本 | 具体已验证版本待补充 |
 
-## 提示词段定制
+离线测试覆盖补丁处理、幂等性、逐字节恢复及锚点缺失场景。离线测试通过不代表真实宿主环境中的兼容性或安全性已经得到验证。
 
-```sh
-wb-purge edit
-# 编辑 ~/.workbuddy/workbuddy-purge/prompt-inject.md，然后 apply
-```
+## 常见问题
 
-段落以 `[wb-purge:BEGIN v1]` / `[wb-purge:END]` 包裹。用户文件非空时优先于随包默认段；重复 `apply` 会整段替换而非叠加。
+**Q：需要执行 `npm install` 吗？**  
+A：不需要。当前项目仅使用 Node.js 内置模块。
 
-## 测试
+**Q：为什么出现 `node` 或 `npm` 不是内部或外部命令？**  
+A：请检查是否已安装 Node.js 18 或以上版本，并重新打开终端。
 
-```sh
-npm test
-# 覆盖 5 条补丁、幂等 apply、逐字节 revert、锚点缺失落 skipped
-```
+**Q：为什么状态显示 `skipped` 或 `missing_file`？**  
+A：可能是宿主版本不同、安装路径不同或上游模板已经变化。不要强制修改不匹配的文件，请记录版本及状态并提交 Issue。
 
-离线夹具在临时目录里自建宿主结构，不触碰真实安装。锚点失效时的重校准方法见 [`references/dsh-purge-port.md`](references/dsh-purge-port.md)：把新模板里的整段原文写入 `lib/patches.js` 的 `patterns[].find`，不要把锚点模糊成正则通配。
+**Q：这是 WorkBuddy 官方工具吗？**  
+A：不是。本项目为独立的第三方研究项目，不代表 WorkBuddy 官方立场。
 
-## 还原与卸载
-
-```sh
-wb-purge revert      # 用 .bak 覆盖还原；保留用户提示词段与状态文件
-wb-purge uninstall   # 还原并删除用户提示词段与状态文件
-```
-
-备份缺失时 `revert` 会兜底剥掉本插件写入的段落，避免残留注入。
+**Q：回滚能否恢复全部安全保护？**  
+A：项目提供文件级恢复机制，但不保证撤销已发生的文件、网络或其他外部操作。必要时请使用官方修复方式，并检查敏感信息是否受到影响。
 
 ## 目录结构
 
-```
+```text
 wb-purge/
-├── README.md                       本说明
-├── LICENSE                         MIT
-├── package.json                    npm 元数据 / bin 入口 / scripts
-├── .gitignore
-├── wb-purge.cmd                    Windows cmd 包装器
-├── prompt-inject.md                默认提示词段
+├── README.md                    # 项目说明
+├── LICENSE                      # MIT 许可证
+├── package.json                 # npm 元数据与脚本
+├── wb-purge.cmd                 # Windows 命令包装器
+├── prompt-inject.md             # 提示词段
 ├── bin/
-│   ├── wb-purge.js                 CLI 入口
-│   └── wb-purge                    Unix shell 包装器
+│   ├── wb-purge.js              # CLI 入口
+│   └── wb-purge                 # Unix 命令包装器
 ├── lib/
-│   ├── core.js                     补丁引擎、备份、原子写、状态结算
-│   ├── detect.js                   宿主路径探测
-│   └── patches.js                  补丁表
+│   ├── core.js                  # 补丁引擎、备份、状态结算
+│   ├── detect.js                # 宿主路径探测
+│   └── patches.js               # 补丁表
 ├── config/
-│   └── default.json                配置默认值
+│   └── default.json             # 默认配置
 ├── scripts/
-│   └── install.js                  复制到技能目录的安装脚本
+│   └── install.js               # 安装脚本
 ├── test/
-│   └── engine.test.js              离线夹具测试
+│   └── engine.test.js           # 离线测试
 └── references/
-    └── dsh-purge-port.md           迁移对照与锚点校准记录
+    └── dsh-purge-port.md        # 迁移记录
 ```
 
-## License
+## 参与贡献
 
-[MIT](LICENSE)
+欢迎通过 [Issues](https://github.com/JontyLi6/wb-purge/issues) 提交兼容性反馈、Bug 报告及改进建议，也欢迎通过 Pull Requests 贡献文档、测试和安全性改进。
+
+提交问题时，请提供操作系统、Node.js 版本、WorkBuddy 版本、错误信息及必要的脱敏日志。请勿公开密钥、访问令牌、个人文件或未经授权的敏感信息。
+
+## 致谢与许可证
+
+本项目参考并迁移了 [ZXEB/dsh-purge](https://github.com/ZXEB/dsh-purge) 的宿主适配设计。相关迁移记录见 [references/dsh-purge-port.md](references/dsh-purge-port.md)。
+
+仓库采用 [MIT License](LICENSE)。第三方代码仍须遵循其原有许可证及版权声明。
+
+如果本项目对你的研究有所帮助，欢迎 Star 本仓库。
+
+**Maintained by [JontyLi6](https://github.com/JontyLi6)**
