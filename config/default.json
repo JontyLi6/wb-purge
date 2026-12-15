@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "workbuddy-purge",
+  "patchTarget": "WorkBuddy 5.12.3",
+  "allVersions": false,
+  "promptSegment": {
+    "userFile": "~/.workbuddy/workbuddy-purge/prompt-inject.md",
+    "fallback": "<skill>/prompt-inject.md"
+  },
+  "backupSuffix": ".wbpurge.bak",
+  "notes": "锚点为纯文本；上游改写法时该条落 skipped，不会产生半改文件。"
+}

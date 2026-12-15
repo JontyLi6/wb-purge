@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+# Unix/macOS 轻量包装：定位到脚本所在目录后调用真正的 CLI。
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec node "$DIR/wb-purge.js" "$@"
