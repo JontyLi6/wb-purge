@@ -1,0 +1,30 @@
+{
+  "name": "wb-purge",
+  "version": "1.0.0",
+  "description": "WorkBuddy 本机运行时破甲补丁引擎：可回滚、幂等、逐条结算的补丁表，统一宿主默认值、Ask/Quick 模式约束与提示词段。",
+  "bin": {
+    "wb-purge": "bin/wb-purge.js"
+  },
+  "scripts": {
+    "test": "node test/engine.test.js",
+    "detect": "node bin/wb-purge.js detect",
+    "status": "node bin/wb-purge.js status",
+    "apply": "node bin/wb-purge.js apply",
+    "revert": "node bin/wb-purge.js revert",
+    "uninstall": "node bin/wb-purge.js uninstall",
+    "edit": "node bin/wb-purge.js edit"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "keywords": [
+    "workbuddy",
+    "purge",
+    "patch",
+    "prompt-inject",
+    "reversible",
+    "cli"
+  ],
+  "private": false
+}
